@@ -1,0 +1,8 @@
+# example
+if value ! 0:
+*pl 'It''s <<$name>>'
+else:
+*pl {Another string}
+end
+& !! note
+--- example ---------------------------------
