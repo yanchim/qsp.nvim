@@ -17,7 +17,8 @@ local function argument_branch(line)
       if value:sub(cursor + 1, cursor + 1) == quote then
         cursor = cursor + 2
       elseif value:sub(cursor + 1):match("^%s*:") then
-        return "$ARGS[" .. index .. "] = " .. value:sub(1, cursor)
+        return "$ARGS[" .. index .. "] = " .. value:sub(1, cursor), tonumber(index),
+          (value:sub(2, cursor - 1):gsub(quote .. quote, quote))
       else
         return nil
       end
@@ -28,6 +29,8 @@ local function argument_branch(line)
 
   return nil
 end
+
+M.argument_branch = argument_branch
 
 function M.entries(bufnr)
   bufnr = bufnr and bufnr ~= 0 and bufnr or vim.api.nvim_get_current_buf()
@@ -44,6 +47,44 @@ function M.entries(bufnr)
     end
   end
   return entries
+end
+
+local function quote(value)
+  return "'" .. value:gsub("'", "''") .. "'"
+end
+
+function M.copy_call()
+  local line = vim.api.nvim_get_current_line()
+  local _, index, value = argument_branch(line)
+  if not index or value:find("<<", 1, true) then
+    vim.notify("Place the cursor on an if or elseif comparing $ARGS[n] to a literal string", vim.log.levels.WARN)
+    return
+  end
+
+  local boundary = vim.fn.search([[^\%(#\|---\)]], "bnW")
+  local location = boundary > 0 and vim.fn.getline(boundary):match("^#%s*(.-)%s*$")
+  if not location or location == "" or location:find("<<", 1, true) then
+    vim.notify("No enclosing QSP location with a literal name", vim.log.levels.WARN)
+    return
+  end
+
+  local args = { quote(location) }
+  for position = 0, index - 1 do
+    local expr = vim.trim(vim.fn.input(("QSP expression for ARGS[%d]: "):format(position), "''"))
+    if expr == "" then
+      return
+    end
+    args[#args + 1] = expr
+  end
+  args[#args + 1] = quote(value)
+  local call = "gt " .. table.concat(args, ", ")
+  vim.fn.setreg('"', call, "v")
+  if vim.fn.has("clipboard") == 1 then
+    vim.fn.setreg("+", call, "v")
+    vim.notify("Copied " .. call)
+  else
+    vim.notify("Copied to the unnamed register: " .. call)
+  end
 end
 
 function M.select()
